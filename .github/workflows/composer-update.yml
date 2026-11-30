@@ -5,6 +5,16 @@ on:
     - cron: '0 8 * * 6'  # Every Saturday at 08:00 UTC
   workflow_dispatch:
 
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+env:
+  # Workflow that tests the pull request and merges it when green
+  CI_WORKFLOW: php_8.yml
+  UPDATE_BRANCH: chore/composer-update
+
 jobs:
   composer-update:
     runs-on: ubuntu-latest
@@ -29,7 +39,22 @@ jobs:
             Automated `composer update` run.
 
             This PR was created automatically by the Composer Update workflow.
-          branch: chore/composer-update
+            It is rebased and merged automatically once the pipeline is green.
+          branch: ${{ env.UPDATE_BRANCH }}
           delete-branch: true
           labels: dependencies
           reviewers: dbellettini
+
+      # Pull requests opened with GITHUB_TOKEN do not trigger `pull_request`
+      # workflows, so the pipeline is started explicitly on the PR branch.
+      # Its `auto-merge` job merges the pull request when the tests pass.
+      - name: Run the pipeline on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$UPDATE_BRANCH" --state open --json number --jq length)
+          if [ "$open" -gt 0 ]; then
+            gh workflow run "$CI_WORKFLOW" --repo "$GITHUB_REPOSITORY" --ref "$UPDATE_BRANCH"
+          else
+            echo "No open composer update pull request, nothing to test."
+          fi
